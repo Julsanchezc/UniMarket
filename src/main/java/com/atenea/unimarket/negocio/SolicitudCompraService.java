@@ -138,9 +138,20 @@ public class SolicitudCompraService {
         return solicitud;
     }
 
-    /** La contraparte acepta la propuesta vigente: la solicitud y el servicio pasan a estar ACTIVA/ACTIVO. */
+    /**
+     * La contraparte acepta la propuesta vigente: la solicitud y el servicio pasan a estar ACTIVA/ACTIVO.
+     * Un servicio admite un solo acuerdo activo: si otra solicitud del mismo servicio ya lo activó,
+     * incluso en una aceptación concurrente, esta falla con {@link SolicitudNoPermitidaException},
+     * no cambia nada ni notifica, y la solicitud sigue en negociación.
+     * <p>
+     * La transacción escribe antes de leer: en SQLite, una transacción que leyó y luego intenta
+     * escribir puede fallar con SQLITE_BUSY en lugar de esperar el bloqueo. Al tomar el servicio
+     * primero, una aceptación concurrente espera y luego encuentra el servicio ya activo. Si la
+     * aceptación no es válida, la excepción deshace esa toma.
+     */
     @Transactional
     public SolicitudCompra aceptar(Integer solicitudId, Integer usuarioId, Integer propuestaId) {
+        boolean servicioTomado = servicios.activarSiDisponible(solicitudId) == 1;
         SolicitudCompra solicitud = solicitudes.findById(solicitudId)
                 .orElseThrow(SolicitudNoEncontradaException::new);
 
@@ -160,16 +171,17 @@ public class SolicitudCompraService {
         if (!ultimaPropuesta.getId().equals(propuestaId)) {
             throw new SolicitudNoPermitidaException("La propuesta cambió. Revisa las condiciones actuales antes de aceptar.");
         }
+        if (!servicioTomado) {
+            throw new SolicitudNoPermitidaException(solicitud.getServicio().getEstado() == EstadoServicio.ACTIVO
+                    ? "Este servicio ya tiene un acuerdo activo con otro cliente. No se registró el acuerdo."
+                    : "Este servicio ya no está disponible. No se registró el acuerdo.");
+        }
         Instant ahora = Instant.now(reloj);
 
-        // Cambiar la solicitud a activa
+        // Cambiar la solicitud a activa; el servicio ya quedó activo al tomarlo
         solicitud.activar(ahora);
         solicitudes.save(solicitud);
-
-        // Cambiar el servicio a activo (ocupado/contratado)
         Servicio servicio = solicitud.getServicio();
-        servicio.activar();
-        servicios.save(servicio);
 
         String mensaje = "Acuerdo confirmado para «" + servicio.getTitulo() + "» entre "
                 + solicitud.getCliente().getNombre() + " y " + servicio.getOfertador().getNombre()

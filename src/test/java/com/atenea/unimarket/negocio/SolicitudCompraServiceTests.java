@@ -1,6 +1,11 @@
 package com.atenea.unimarket.negocio;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
@@ -134,6 +139,84 @@ class SolicitudCompraServiceTests {
         assertThatThrownBy(() -> solicitudes.aceptar(solicitudId, aceptanteId, vigente(solicitudId)))
                 .isInstanceOf(SolicitudNoPermitidaException.class);
         assertThat(notificacionRepository.count()).isEqualTo(cantidad);
+    }
+
+    @Test
+    void unServicioAdmiteUnSoloAcuerdoAunqueElOfertadorAcepteDosSolicitudes() {
+        Integer carlosId = perfiles.registrar("sub-carlos", "carlos@unal.edu.co", "Carlos", "3001112233", List.of())
+                .getUsuario().getId();
+        Integer lauraId = perfiles.registrar("sub-laura", "laura@unal.edu.co", "Laura", "3002223344", List.of())
+                .getUsuario().getId();
+        Integer deCarlos = solicitudes.crear(carlosId, servicioId, null).getId();
+        Integer deLaura = solicitudes.crear(lauraId, servicioId, null).getId();
+        Integer propuestaLaura = vigente(deLaura);
+        long avisos = notificacionRepository.count();
+
+        solicitudes.aceptar(deCarlos, anaId, vigente(deCarlos));
+
+        assertThatThrownBy(() -> solicitudes.aceptar(deLaura, anaId, propuestaLaura))
+                .isInstanceOf(SolicitudNoPermitidaException.class)
+                .hasMessageContaining("ya tiene un acuerdo activo");
+        assertThat(solicitudRepository.findById(deCarlos).orElseThrow().getEstado()).isEqualTo(EstadoSolicitud.ACTIVA);
+        assertThat(solicitudRepository.findById(deLaura).orElseThrow().getEstado())
+                .isEqualTo(EstadoSolicitud.NEGOCIANDO);
+        assertThat(servicios.findById(servicioId).orElseThrow().getEstado()).isEqualTo(EstadoServicio.ACTIVO);
+        List<Notificacion> acuerdos = notificacionRepository.findAll().stream()
+                .filter(n -> n.getTipo() == TipoNotificacion.ACUERDO_CONFIRMADO).toList();
+        assertThat(acuerdos).hasSize(2).allSatisfy(n -> assertThat(n.getSolicitud().getId()).isEqualTo(deCarlos));
+        assertThat(notificacionRepository.count()).isEqualTo(avisos + 2);
+        assertThat(notificaciones.deUsuario(lauraId)).isEmpty();
+    }
+
+    @Test
+    void entreAceptacionesConcurrentesDelMismoServicioSoloUnaRegistraElAcuerdo() throws Exception {
+        int clientes = 4;
+        List<Integer> pendientes = new ArrayList<>();
+        for (int i = 0; i < clientes; i++) {
+            Integer clienteId = perfiles.registrar("sub-cliente-" + i, "cliente" + i + "@unal.edu.co", "Cliente " + i,
+                    "300555000" + i, List.of()).getUsuario().getId();
+            pendientes.add(solicitudes.crear(clienteId, servicioId, null).getId());
+        }
+        List<Integer> propuestasVigentes = pendientes.stream().map(this::vigente).toList();
+        long avisos = notificacionRepository.count();
+
+        CyclicBarrier salida = new CyclicBarrier(clientes);
+        ExecutorService hilos = Executors.newFixedThreadPool(clientes);
+        List<Future<?>> intentos = new ArrayList<>();
+        try {
+            for (int i = 0; i < clientes; i++) {
+                Integer solicitudId = pendientes.get(i);
+                Integer propuestaId = propuestasVigentes.get(i);
+                intentos.add(hilos.submit(() -> {
+                    salida.await();
+                    return solicitudes.aceptar(solicitudId, anaId, propuestaId);
+                }));
+            }
+            int aceptadas = 0;
+            for (Future<?> intento : intentos) {
+                try {
+                    intento.get();
+                    aceptadas++;
+                } catch (java.util.concurrent.ExecutionException fallo) {
+                    assertThat(fallo.getCause()).isInstanceOf(SolicitudNoPermitidaException.class)
+                            .hasMessageContaining("ya tiene un acuerdo activo");
+                }
+            }
+            assertThat(aceptadas).isEqualTo(1);
+        } finally {
+            hilos.shutdownNow();
+        }
+
+        List<SolicitudCompra> activas = solicitudRepository.findAll().stream()
+                .filter(s -> s.getEstado() == EstadoSolicitud.ACTIVA).toList();
+        assertThat(activas).hasSize(1);
+        assertThat(solicitudRepository.findAll().stream().filter(s -> s.getEstado() == EstadoSolicitud.NEGOCIANDO))
+                .hasSize(clientes - 1);
+        assertThat(servicios.findById(servicioId).orElseThrow().getEstado()).isEqualTo(EstadoServicio.ACTIVO);
+        assertThat(notificacionRepository.count()).isEqualTo(avisos + 2);
+        assertThat(notificacionRepository.findAll().stream()
+                .filter(n -> n.getTipo() == TipoNotificacion.ACUERDO_CONFIRMADO))
+                .hasSize(2).allSatisfy(n -> assertThat(n.getSolicitud().getId()).isEqualTo(activas.getFirst().getId()));
     }
 
     @Test
