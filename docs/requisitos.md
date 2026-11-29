@@ -20,9 +20,9 @@ Actor principal: cliente. Requiere perfiles de cliente y ofertador y un servicio
 4. 4. El ofertador acepta, rechaza o contrapropone tarifa e intensidad. El cliente puede aceptar o volver a proponer solo tarifa. Una contrapropuesta debe modificar algo de la propuesta vigente (para el cliente, la tarifa); si no cambia nada, el sistema la rechaza sin registrar una ronda nueva ni notificar.
 5. Se conservan todas las propuestas, sus autores, fechas y resultado. No hay límite fijo de rondas.
 6. La aceptación de la propuesta vigente por la contraparte registra el acuerdo y activa la solicitud. No basta la aceptación unilateral de las condiciones originales por el cliente.
-7. Una oferta admite un solo acuerdo activo: solo la primera aceptación concurrente lo produce. Al registrarse, las demás negociaciones de esa oferta, de cualquier cliente y sin importar quién aceptó, quedan `CANCELADA`. Además, cuando el cliente acepta, se cancelan sus otras solicitudes abiertas para el mismo servicio buscado en otras ofertas. La agrupación de esas solicitudes se detalla en las preguntas abiertas de este caso.
-8. Se notifica el acuerdo a ambas partes, la cancelación a los clientes de las otras negociaciones de la oferta y las cancelaciones a los ofertadores no seleccionados.
-9. El cliente confirma que recibió el servicio: la solicitud queda `CERRADA`, el servicio queda `CERRADO` y se notifica al ofertador, conservando el historial y el acuerdo. Un servicio cerrado no vuelve a estar disponible; para ofrecerlo de nuevo, el ofertador lo publica otra vez.
+7. Cuando el cliente acepta, el sistema le muestra sus otras solicitudes en negociación y cancela, junto con el acuerdo, las que él marque como del mismo servicio buscado; ninguna viene marcada. Solo la primera aceptación concurrente debe producir el acuerdo: si una aceptación ya canceló la otra solicitud, la otra aceptación falla.
+8. Se notifica el acuerdo a ambas partes y las cancelaciones a los ofertadores no seleccionados.
+9. El cliente confirma que recibió el servicio y se cierra la solicitud, conservando el historial y el acuerdo.
 
 Excepciones:
 
@@ -34,8 +34,7 @@ Excepciones:
 
 Por definir en compra y negociación:
 
-- Cómo identificar las solicitudes del mismo servicio buscado entre ofertas de distintos ofertadores. La cancelación se limita a ese grupo, no a todas las solicitudes del cliente.
-- Si la cancelación de las otras solicitudes del cliente en otras ofertas también se dispara cuando acepta el ofertador.
+- Si la cancelación de competidoras también debe ofrecerse cuando acepta el ofertador.
 - Desde cuándo corre el plazo de entrega y cómo se refleja su vencimiento en la solicitud. El [ciclo de estados](diseno.md#estados) distingue el cierre del servicio del cumplimiento de la solicitud.
 
 Historias de E2 pp. 25-26: `COMPRA-CLI-H01` contratar condiciones publicadas; `H02` negociar; `H03` terminar sin compra; `H04` evitar contrataciones simultáneas para la misma búsqueda; `H05` confirmar finalización. Los cinco identificadores comparten el prefijo `COMPRA-CLI-`.

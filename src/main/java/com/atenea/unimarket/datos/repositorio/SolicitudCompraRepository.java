@@ -16,5 +16,5 @@ public interface SolicitudCompraRepository extends JpaRepository<SolicitudCompra
 
     List<SolicitudCompra> findByEstado(EstadoSolicitud estado);
 
-    List<SolicitudCompra> findByServicioIdAndEstado(Integer servicioId, EstadoSolicitud estado);
+    List<SolicitudCompra> findByClienteIdAndEstadoOrderByFechaCreacionAsc(Integer clienteId, EstadoSolicitud estado);
 }

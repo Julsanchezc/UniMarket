@@ -366,6 +366,32 @@ class SolicitudCompraControllerTests {
     }
 
     @Test
+    void alAceptarElClienteEligeQueOtrasSolicitudesCancelar() throws Exception {
+        Integer carlosId = perfiles.registrar("sub-carlos", "carlos@unal.edu.co", "Carlos", "3001112233", List.of())
+                .getUsuario().getId();
+        Integer tutorias = catalogo.categorias().stream().filter(c -> c.getNombre().equals("Tutorías"))
+                .findFirst().orElseThrow().getId();
+        Integer deCarlos = catalogo.publicar(carlosId, new DatosServicio(tutorias, "Cálculo con Carlos",
+                "Tutorías de cálculo diferencial.", 25000, 4, null, null, List.of())).getId();
+        Integer elegida = solicitudes.crear(betoId, servicioId, null).getId();
+        Integer otra = solicitudes.crear(betoId, deCarlos, null).getId();
+        solicitudes.contraproponer(elegida, anaId, 30000, 6);
+        String vigente = propuestaRepository.findFirstBySolicitudIdOrderByNumeroRondaDesc(elegida).orElseThrow()
+                .getId().toString();
+
+        mvc.perform(get("/solicitudes/" + elegida).with(beto()))
+                .andExpect(content().string(containsString("name=\"cancelar\" value=\"" + otra + "\"")))
+                .andExpect(content().string(containsString("Cálculo con Carlos · Carlos")));
+        mvc.perform(post("/solicitudes/" + elegida + "/aceptar").with(beto()).with(csrf())
+                        .param("propuestaId", vigente).param("cancelar", otra.toString()))
+                .andExpect(redirectedUrl("/solicitudes/" + elegida))
+                .andExpect(flash().attributeExists("mensaje"));
+
+        assertThat(solicitudRepository.findById(elegida).orElseThrow().getEstado()).isEqualTo(EstadoSolicitud.ACTIVA);
+        assertThat(solicitudRepository.findById(otra).orElseThrow().getEstado()).isEqualTo(EstadoSolicitud.CANCELADA);
+    }
+
+    @Test
     void soloElClienteConfirmaLaFinalizacionYLaSolicitudQuedaCerrada() throws Exception {
         Integer solicitudId = solicitudes.crear(betoId, servicioId, null).getId();
         solicitudes.aceptar(solicitudId, anaId,
