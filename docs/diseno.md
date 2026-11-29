@@ -69,7 +69,7 @@ E3 p. 2 define dos ciclos distintos, confirmados en p. 9.
 | `CERRADA` | Se cumplió la entrega; habilita reseñas y denuncias |
 | `CANCELADA` | No se continuará la solicitud; no habilita reseña ni denuncia |
 
-El acuerdo lleva la solicitud de `NEGOCIANDO` a `ACTIVA`; la confirmación del cliente la lleva a `CERRADA`. Negociaciones fallidas terminan en `CANCELADA`. Falta definir la sincronización entre ambos ciclos, el efecto sobre solicitudes de otros clientes y si una oferta puede volver a estar disponible después de un cierre. También falta precisar cómo representar el incumplimiento posterior al acuerdo frente a una negociación fallida.
+El acuerdo lleva la solicitud de `NEGOCIANDO` a `ACTIVA` y el servicio de `DISPONIBLE` a `ACTIVO`; las demás solicitudes `NEGOCIANDO` del servicio pasan a `CANCELADA`. La confirmación del cliente lleva la solicitud a `CERRADA` y el servicio a `CERRADO`, que no vuelve a `DISPONIBLE`. Negociaciones fallidas terminan en `CANCELADA`. Falta definir la sincronización entre ambos ciclos cuando se cumple el plazo sin confirmación. También falta precisar cómo representar el incumplimiento posterior al acuerdo frente a una negociación fallida.
 
 ## Secuencia de aceptación de propuesta
 

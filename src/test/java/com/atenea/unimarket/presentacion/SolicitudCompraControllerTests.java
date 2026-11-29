@@ -366,6 +366,37 @@ class SolicitudCompraControllerTests {
     }
 
     @Test
+    void soloElClienteConfirmaLaFinalizacionYLaSolicitudQuedaCerrada() throws Exception {
+        Integer solicitudId = solicitudes.crear(betoId, servicioId, null).getId();
+        solicitudes.aceptar(solicitudId, anaId,
+                propuestaRepository.findFirstBySolicitudIdOrderByNumeroRondaDesc(solicitudId).orElseThrow().getId());
+
+        mvc.perform(get("/solicitudes/" + solicitudId).with(beto()))
+                .andExpect(content().string(containsString("Confirmar finalización del servicio")));
+        mvc.perform(get("/solicitudes/" + solicitudId).with(ana()))
+                .andExpect(content().string(not(containsString("Confirmar finalización del servicio"))));
+        mvc.perform(post("/solicitudes/" + solicitudId + "/finalizar").with(ana()).with(csrf()))
+                .andExpect(redirectedUrl("/solicitudes/" + solicitudId))
+                .andExpect(flash().attributeExists("aviso"));
+        assertThat(solicitudRepository.findById(solicitudId).orElseThrow().getEstado())
+                .isEqualTo(EstadoSolicitud.ACTIVA);
+
+        mvc.perform(post("/solicitudes/" + solicitudId + "/finalizar").with(beto()).with(csrf()))
+                .andExpect(redirectedUrl("/solicitudes/" + solicitudId))
+                .andExpect(flash().attributeExists("mensaje"));
+
+        assertThat(solicitudRepository.findById(solicitudId).orElseThrow().getEstado())
+                .isEqualTo(EstadoSolicitud.CERRADA);
+        assertThat(servicios.findById(servicioId).orElseThrow().getEstado()).isEqualTo(EstadoServicio.CERRADO);
+        mvc.perform(get("/notificaciones").with(ana()))
+                .andExpect(content().string(containsString("confirmó la finalización")))
+                .andExpect(content().string(containsString("SERVICIO_FINALIZADO")));
+        mvc.perform(get("/solicitudes/" + solicitudId).with(beto()))
+                .andExpect(content().string(containsString("Servicio finalizado y cerrado")))
+                .andExpect(content().string(not(containsString("Confirmar finalización del servicio"))));
+    }
+
+    @Test
     void sinPerfilNoPuedeSolicitar() throws Exception {
         mvc.perform(get("/servicios/" + servicioId + "/solicitar").with(como("sub-nuevo")))
                 .andExpect(redirectedUrl("/perfil/nuevo"));

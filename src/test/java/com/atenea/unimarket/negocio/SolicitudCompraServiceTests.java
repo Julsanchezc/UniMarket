@@ -142,7 +142,7 @@ class SolicitudCompraServiceTests {
     }
 
     @Test
-    void unServicioAdmiteUnSoloAcuerdoAunqueElOfertadorAcepteDosSolicitudes() {
+    void aceptarCancelaLasDemasNegociacionesDelServicioYAvisaASusClientes() {
         Integer carlosId = perfiles.registrar("sub-carlos", "carlos@unal.edu.co", "Carlos", "3001112233", List.of())
                 .getUsuario().getId();
         Integer lauraId = perfiles.registrar("sub-laura", "laura@unal.edu.co", "Laura", "3002223344", List.of())
@@ -154,18 +154,25 @@ class SolicitudCompraServiceTests {
 
         solicitudes.aceptar(deCarlos, anaId, vigente(deCarlos));
 
-        assertThatThrownBy(() -> solicitudes.aceptar(deLaura, anaId, propuestaLaura))
-                .isInstanceOf(SolicitudNoPermitidaException.class)
-                .hasMessageContaining("ya tiene un acuerdo activo");
         assertThat(solicitudRepository.findById(deCarlos).orElseThrow().getEstado()).isEqualTo(EstadoSolicitud.ACTIVA);
         assertThat(solicitudRepository.findById(deLaura).orElseThrow().getEstado())
-                .isEqualTo(EstadoSolicitud.NEGOCIANDO);
+                .isEqualTo(EstadoSolicitud.CANCELADA);
         assertThat(servicios.findById(servicioId).orElseThrow().getEstado()).isEqualTo(EstadoServicio.ACTIVO);
         List<Notificacion> acuerdos = notificacionRepository.findAll().stream()
                 .filter(n -> n.getTipo() == TipoNotificacion.ACUERDO_CONFIRMADO).toList();
         assertThat(acuerdos).hasSize(2).allSatisfy(n -> assertThat(n.getSolicitud().getId()).isEqualTo(deCarlos));
-        assertThat(notificacionRepository.count()).isEqualTo(avisos + 2);
-        assertThat(notificaciones.deUsuario(lauraId)).isEmpty();
+        List<Notificacion> deLauraAvisos = notificaciones.deUsuario(lauraId);
+        assertThat(deLauraAvisos).singleElement().satisfies(n -> {
+            assertThat(n.getTipo()).isEqualTo(TipoNotificacion.SOLICITUD_RECHAZADA);
+            assertThat(n.getSolicitud().getId()).isEqualTo(deLaura);
+            assertThat(n.getMensaje()).contains("Cálculo I", "contratado en otra negociación");
+        });
+        assertThat(notificacionRepository.count()).isEqualTo(avisos + 3);
+
+        assertThatThrownBy(() -> solicitudes.aceptar(deLaura, anaId, propuestaLaura))
+                .isInstanceOf(SolicitudNoPermitidaException.class)
+                .hasMessageContaining("no se encuentra en negociación");
+        assertThat(notificacionRepository.count()).isEqualTo(avisos + 3);
     }
 
     @Test
@@ -198,8 +205,9 @@ class SolicitudCompraServiceTests {
                     intento.get();
                     aceptadas++;
                 } catch (java.util.concurrent.ExecutionException fallo) {
+                    // La aceptación ganadora ya canceló la solicitud de cada perdedora
                     assertThat(fallo.getCause()).isInstanceOf(SolicitudNoPermitidaException.class)
-                            .hasMessageContaining("ya tiene un acuerdo activo");
+                            .hasMessageContaining("no se encuentra en negociación");
                 }
             }
             assertThat(aceptadas).isEqualTo(1);
@@ -210,10 +218,10 @@ class SolicitudCompraServiceTests {
         List<SolicitudCompra> activas = solicitudRepository.findAll().stream()
                 .filter(s -> s.getEstado() == EstadoSolicitud.ACTIVA).toList();
         assertThat(activas).hasSize(1);
-        assertThat(solicitudRepository.findAll().stream().filter(s -> s.getEstado() == EstadoSolicitud.NEGOCIANDO))
+        assertThat(solicitudRepository.findAll().stream().filter(s -> s.getEstado() == EstadoSolicitud.CANCELADA))
                 .hasSize(clientes - 1);
         assertThat(servicios.findById(servicioId).orElseThrow().getEstado()).isEqualTo(EstadoServicio.ACTIVO);
-        assertThat(notificacionRepository.count()).isEqualTo(avisos + 2);
+        assertThat(notificacionRepository.count()).isEqualTo(avisos + 2 + (clientes - 1));
         assertThat(notificacionRepository.findAll().stream()
                 .filter(n -> n.getTipo() == TipoNotificacion.ACUERDO_CONFIRMADO))
                 .hasSize(2).allSatisfy(n -> assertThat(n.getSolicitud().getId()).isEqualTo(activas.getFirst().getId()));
@@ -499,5 +507,45 @@ class SolicitudCompraServiceTests {
         assertThat(solicitudes.cerrarInactivas(Instant.now().plus(8, ChronoUnit.DAYS))).isZero();
 
         assertThat(notificaciones.deUsuario(betoId)).hasSize(1);
+    }
+
+    @Test
+    void confirmarFinalizacionCierraLaSolicitudYElServicioYAvisaAlOfertador() {
+        Integer solicitudId = solicitudes.crear(betoId, servicioId, null).getId();
+        solicitudes.aceptar(solicitudId, anaId, vigente(solicitudId));
+        long avisos = notificacionRepository.count();
+
+        solicitudes.confirmarFinalizacion(solicitudId, betoId);
+
+        assertThat(solicitudRepository.findById(solicitudId).orElseThrow().getEstado())
+                .isEqualTo(EstadoSolicitud.CERRADA);
+        assertThat(servicios.findById(servicioId).orElseThrow().getEstado()).isEqualTo(EstadoServicio.CERRADO);
+        assertThat(propuestaRepository.findBySolicitudIdOrderByNumeroRondaAsc(solicitudId)).hasSize(1);
+        assertThat(notificacionRepository.count()).isEqualTo(avisos + 1);
+        assertThat(notificaciones.deUsuario(anaId).getFirst()).satisfies(n -> {
+            assertThat(n.getTipo()).isEqualTo(TipoNotificacion.SERVICIO_FINALIZADO);
+            assertThat(n.getSolicitud().getId()).isEqualTo(solicitudId);
+            assertThat(n.getMensaje()).contains("Beto", "Cálculo I", "$25.000 COP", "4 horas por semana");
+        });
+    }
+
+    @Test
+    void soloElClienteConfirmaLaFinalizacionDeUnaSolicitudActiva() {
+        Integer solicitudId = solicitudes.crear(betoId, servicioId, null).getId();
+
+        assertThatThrownBy(() -> solicitudes.confirmarFinalizacion(solicitudId, betoId))
+                .isInstanceOf(SolicitudNoPermitidaException.class).hasMessageContaining("activa");
+
+        solicitudes.aceptar(solicitudId, anaId, vigente(solicitudId));
+        long avisos = notificacionRepository.count();
+
+        assertThatThrownBy(() -> solicitudes.confirmarFinalizacion(solicitudId, anaId))
+                .isInstanceOf(SolicitudNoPermitidaException.class).hasMessageContaining("Solo el cliente");
+        solicitudes.confirmarFinalizacion(solicitudId, betoId);
+        assertThatThrownBy(() -> solicitudes.confirmarFinalizacion(solicitudId, betoId))
+                .isInstanceOf(SolicitudNoPermitidaException.class).hasMessageContaining("activa");
+
+        assertThat(notificacionRepository.count()).isEqualTo(avisos + 1);
+        assertThat(servicios.findById(servicioId).orElseThrow().getEstado()).isEqualTo(EstadoServicio.CERRADO);
     }
 }

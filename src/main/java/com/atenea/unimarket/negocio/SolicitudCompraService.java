@@ -139,10 +139,11 @@ public class SolicitudCompraService {
     }
 
     /**
-     * La contraparte acepta la propuesta vigente: la solicitud y el servicio pasan a estar ACTIVA/ACTIVO.
+     * La contraparte acepta la propuesta vigente: la solicitud y el servicio pasan a estar ACTIVA/ACTIVO,
+     * y las demás negociaciones del servicio quedan CANCELADAS con aviso a sus clientes.
      * Un servicio admite un solo acuerdo activo: si otra solicitud del mismo servicio ya lo activó,
-     * incluso en una aceptación concurrente, esta falla con {@link SolicitudNoPermitidaException},
-     * no cambia nada ni notifica, y la solicitud sigue en negociación.
+     * incluso en una aceptación concurrente, esta falla con {@link SolicitudNoPermitidaException}
+     * sin cambiar nada más ni notificar, porque esa aceptación ya canceló esta solicitud.
      * <p>
      * La transacción escribe antes de leer: en SQLite, una transacción que leyó y luego intenta
      * escribir puede fallar con SQLITE_BUSY en lugar de esperar el bloqueo. Al tomar el servicio
@@ -155,15 +156,6 @@ public class SolicitudCompraService {
         SolicitudCompra solicitud = solicitudes.findById(solicitudId)
                 .orElseThrow(SolicitudNoEncontradaException::new);
 
-        Integer servicioId = solicitud.getServicio().getId();
-        List<SolicitudCompra> negociacionesAbiertas = solicitudes
-                .findByServicioIdAndEstado(servicioId, EstadoSolicitud.NEGOCIANDO);
-
-        if (solicitud.getServicio().getEstado() != EstadoServicio.DISPONIBLE
-                || solicitudes.existsByServicioIdAndEstadoIn(servicioId, List.of(EstadoSolicitud.ACTIVA))) {
-            throw new SolicitudNoPermitidaException("Este servicio ya fue contratado en otra negociación.");
-        }
-        
         exigirParticipante(solicitud, usuarioId);
         if (solicitud.getEstado() != EstadoSolicitud.NEGOCIANDO) {
             throw new SolicitudNoPermitidaException("La solicitud no se encuentra en negociación.");
@@ -199,29 +191,22 @@ public class SolicitudCompraService {
         notificador.notificar(solicitud.getCliente(), solicitud, TipoNotificacion.ACUERDO_CONFIRMADO, mensaje);
         notificador.notificar(servicio.getOfertador(), solicitud, TipoNotificacion.ACUERDO_CONFIRMADO, mensaje);
 
-        for (SolicitudCompra competidora : negociacionesAbiertas) {
-            if (competidora.getId().equals(solicitud.getId())) {
-                continue;
-            }
-            if (competidora.getEstado() == EstadoSolicitud.NEGOCIANDO) {
-                competidora.cancelar(ahora);
-                solicitudes.save(competidora);
-                notificador.notificar(
-                        competidora.getCliente(),
-                        competidora,
-                        TipoNotificacion.SOLICITUD_RECHAZADA,
-                        "Tu solicitud para «" + servicio.getTitulo()
-                                + "» se canceló automáticamente porque el servicio fue contratado en otra negociación.");
-            }
+        // COMPRA-CLI-H04: las demás negociaciones del servicio ya no pueden terminar en acuerdo
+        for (SolicitudCompra competidora : solicitudes.findByServicioIdAndEstado(servicio.getId(),
+                EstadoSolicitud.NEGOCIANDO)) {
+            competidora.cancelar(ahora);
+            solicitudes.save(competidora);
+            notificador.notificar(competidora.getCliente(), competidora, TipoNotificacion.SOLICITUD_RECHAZADA,
+                    "Tu solicitud para «" + servicio.getTitulo()
+                            + "» se canceló automáticamente porque el servicio fue contratado en otra negociación.");
         }
-        
+
         return solicitud;
     }
 
     /**
-     * COMPRA-CLI-H05: el cliente confirma la finalización del servicio contratado. Valida que
-     * exista un acuerdo activo con tarifa e intensidad horaria definidas, marca la solicitud
-     * como CERRADA y el servicio como CERRADO, conserva el historial y notifica al ofertador.
+     * COMPRA-CLI-H05: el cliente confirma la finalización del servicio contratado. Marca la
+     * solicitud como CERRADA y el servicio como CERRADO, conserva el historial y notifica al ofertador.
      */
     @Transactional
     public SolicitudCompra confirmarFinalizacion(Integer solicitudId, Integer usuarioId) {
@@ -238,10 +223,6 @@ public class SolicitudCompraService {
         Propuesta acuerdo = propuestas.findFirstBySolicitudIdOrderByNumeroRondaDesc(solicitudId)
                 .orElseThrow(() -> new IllegalStateException("No existe una propuesta acordada para esta solicitud."));
 
-        if (acuerdo.getTarifaPorHora() <= 0 || acuerdo.getIntensidadHoraria() <= 0) {
-            throw new SolicitudNoPermitidaException("El acuerdo no tiene tarifa e intensidad horaria válidas.");
-        }
-
         Instant ahora = Instant.now(reloj);
         solicitud.cerrar(ahora);
         solicitudes.save(solicitud);
@@ -253,7 +234,7 @@ public class SolicitudCompraService {
         notificador.notificar(
                 servicio.getOfertador(),
                 solicitud,
-                TipoNotificacion.ACUERDO_CONFIRMADO,
+                TipoNotificacion.SERVICIO_FINALIZADO,
                 solicitud.getCliente().getNombre() + " confirmó la finalización del servicio «"
                         + servicio.getTitulo() + "» (" + pesos(acuerdo.getTarifaPorHora()) + " por hora, "
                         + acuerdo.getIntensidadHoraria() + " horas por semana). La solicitud quedó cerrada.");
