@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,9 @@ public class ServicioService {
     private static final double UMBRAL_SIMILITUD_TITULO = 0.65;
     private static final Set<String> CONECTORES_TITULO = Set.of(
             "de", "del", "la", "el", "los", "las", "en", "para", "por", "con", "y", "o", "un", "una");
+    private static final Pattern DIACRITICOS = Pattern.compile("\\p{M}+");
+    private static final Pattern NO_ALFANUMERICO = Pattern.compile("[^a-z0-9\\s]");
+    private static final Pattern ESPACIOS = Pattern.compile("\\s+");
 
     private final ServicioRepository servicios;
     private final UsuarioRepository usuarios;
@@ -222,11 +226,9 @@ public class ServicioService {
         if (texto == null) {
             return "";
         }
-        String sinTildes = Normalizer.normalize(texto, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
-        return sinTildes.toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9\\s]", " ")
-                .replaceAll("\\s+", " ")
-                .strip();
+        String sinTildes = DIACRITICOS.matcher(Normalizer.normalize(texto, Normalizer.Form.NFD)).replaceAll("");
+        String limpio = NO_ALFANUMERICO.matcher(sinTildes.toLowerCase(Locale.ROOT)).replaceAll(" ");
+        return ESPACIOS.matcher(limpio).replaceAll(" ").strip();
     }
 
     private static Set<String> extraerTokens(String normalizado) {

@@ -23,6 +23,7 @@ public interface ServicioRepository extends JpaRepository<Servicio, Integer> , J
 
     List<Servicio> findByOfertadorIdAndEstadoOrderByFechaPublicacionAsc(Integer ofertadorId, EstadoServicio estado);
 
+    @EntityGraph(attributePaths = {"categoria"})
     List<Servicio> findByOfertadorIdAndCategoriaIdAndEstadoInOrderByFechaPublicacionDescIdDesc(
             Integer ofertadorId, Integer categoriaId, Collection<EstadoServicio> estados);
 

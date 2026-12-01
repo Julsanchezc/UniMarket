@@ -479,6 +479,16 @@ class ServicioControllerTests {
         assertThat(servicios.findById(segundoId).orElseThrow().getTitulo()).isEqualTo("Cálculo I");
     }
 
+    @Test
+    void confirmarDuplicadoSinTokenCsrfEsRechazado() throws Exception {
+        publicarDeAna();
+
+        mvc.perform(valido(post("/servicios/nuevo").with(ana()), "confirmarDuplicado", "true"))
+                .andExpect(status().isForbidden());
+
+        assertThat(servicios.count()).isEqualTo(1);
+    }
+
     private JsonNode datosIniciales(String html) {
         int script = html.indexOf("id=\"catalogo-inicial\"");
         assertThat(script).isGreaterThanOrEqualTo(0);
