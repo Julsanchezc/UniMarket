@@ -45,6 +45,8 @@ public class ServicioFormulario {
     @Valid
     private List<FranjaFormulario> franjas = new ArrayList<>();
 
+    private boolean confirmarDuplicado;
+
         /** A form prefilled with the current values of a service, to edit it. */
     public static ServicioFormulario desde(Servicio servicio) {
         ServicioFormulario formulario = new ServicioFormulario();
@@ -127,5 +129,13 @@ public class ServicioFormulario {
 
     public void setFranjas(List<FranjaFormulario> franjas) {
         this.franjas = franjas;
+    }
+
+    public boolean isConfirmarDuplicado() {
+        return confirmarDuplicado;
+    }
+
+    public void setConfirmarDuplicado(boolean confirmarDuplicado) {
+        this.confirmarDuplicado = confirmarDuplicado;
     }
 }

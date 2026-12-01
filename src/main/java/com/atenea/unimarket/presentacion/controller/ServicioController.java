@@ -6,6 +6,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.data.domain.Page;
@@ -137,9 +138,18 @@ public class ServicioController {
             model.addAttribute("categorias", servicios.categorias());
             return "servicio/formulario";
         }
+        Integer ofertadorId = usuarioActual(oidc).getId();
+        if (!formulario.isConfirmarDuplicado()) {
+            Optional<Servicio> similar = servicios.buscarSimilar(ofertadorId, formulario.aDatos());
+            if (similar.isPresent()) {
+                model.addAttribute("servicioSimilar", similar.get());
+                model.addAttribute("categorias", servicios.categorias());
+                return "servicio/formulario";
+            }
+        }
         Servicio servicio;
         try {
-            servicio = servicios.publicar(usuarioActual(oidc).getId(), formulario.aDatos());
+            servicio = servicios.publicar(ofertadorId, formulario.aDatos());
         } catch (CategoriaNoEncontradaException noExiste) {
             errores.rejectValue("categoriaId", "categoria.inexistente", "Selecciona una categoría de la lista.");
             model.addAttribute("categorias", servicios.categorias());
